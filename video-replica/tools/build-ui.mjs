@@ -24,11 +24,26 @@ const modelPickerPath = resolve(hostRoot, 'src/components/shared/ModelPicker.tsx
 const timelinePath = resolve(hostRoot, 'src/components/shared/Timeline.tsx');
 const localePath = resolve(hostRoot, 'src/i18n/index.ts');
 const referenceChipPath = resolve(hostRoot, 'src/components/shared/referenceChipDom.ts');
-const uiKitPath = resolve(hostRoot, 'src/styles/ui-kit.css');
 const basePath = resolve(hostRoot, 'src/styles/base.css');
-const pickerCssPath = resolve(hostRoot, 'src/styles/mention-picker.css');
+// The isolated UI injects one style element. Resolve the host's CSS imports before
+// concatenating them with Tailwind, where top-level @import would be ignored.
+async function bundleStyles(...entries) {
+  const result = await build({
+    stdin: {
+      contents: entries.map((file) => `@import "./${file}";`).join('\n'),
+      resolveDir: dirname(basePath), loader: 'css',
+    },
+    bundle: true, write: false, minifyWhitespace: true, legalComments: 'inline',
+  });
+  if (result.outputFiles.length !== 1 || /@import\b/i.test(result.outputFiles[0].text)) {
+    throw new Error(`Plugin styles must be self-contained: ${entries.join(', ')}`);
+  }
+  return result.outputFiles[0].text;
+}
 const [source, pickerSource, baseCss, pickerCss, uiKitCss, selectSource, timelineSource, manifestSource, referenceChipSource, referenceEditorSource, modelPickerSource] = await Promise.all([
-  utf8(resolve(pluginRoot, 'src/ui.js')), utf8(pickerPath), utf8(basePath), utf8(pickerCssPath), utf8(uiKitPath), utf8(selectPath), utf8(timelinePath), utf8(resolve(pluginRoot, 'manifest.json')),
+  utf8(resolve(pluginRoot, 'src/ui.js')), utf8(pickerPath), utf8(basePath),
+  bundleStyles('mention-picker.css'), bundleStyles('ui-kit.css', 'range-controls.css'),
+  utf8(selectPath), utf8(timelinePath), utf8(resolve(pluginRoot, 'manifest.json')),
   utf8(referenceChipPath), utf8(resolve(pluginRoot, 'src/referenceEditor.js')),
   utf8(modelPickerPath),
 ]);

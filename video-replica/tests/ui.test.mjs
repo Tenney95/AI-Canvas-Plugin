@@ -937,6 +937,29 @@ test('editable source imports the actual shared picker and generated artifact st
   new Script(new TextDecoder('utf-8', { fatal: true }).decode(artifact));
 });
 
+test('the installed UI injects self-contained timeline, picker and form styles', async () => {
+  // The source-level renderer mocks omit shared CSS. Inspect the installed bundle's style element.
+  const window = { __AI_CANVAS_PLUGIN_HOST__: { exports: {} }, addEventListener() {}, removeEventListener() {} };
+  const context = createContext({ window, setTimeout, clearTimeout });
+  const artifact = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
+  new Script(artifact).runInContext(context);
+  const doc = { documentElement: new Element('html'), createElement: (tag) => new Element(tag, doc) };
+  doc.documentElement.lang = 'zh-CN';
+  context.document = doc;
+  const root = new Element('div', doc);
+  const cleanup = window.__AI_CANVAS_PLUGIN_HOST__.exports.VideoReplica(root, props({ resources: { self: [] } }));
+  try {
+    const css = find(root, (node) => node.tagName === 'style').textContent;
+    assert.equal(/@import\b/i.test(css), false, 'the offline UI cannot resolve CSS imports');
+    assert.ok(/\.ui-timeline__thumbnails\s*\{[^}]*display:\s*flex\b/.test(css), 'horizontal thumbnail strip');
+    assert.ok(/\.ui-timeline__tick\s*\{[^}]*position:\s*absolute\b/.test(css), 'positioned ruler ticks');
+    assert.ok(/\.ui-select--custom .ui-select__native\s*\{[^}]*opacity:\s*0\b/.test(css), 'hidden native select');
+    assert.ok(/\.ui-slider\s*\{[^}]*width:\s*100%/.test(css) && css.includes('::-webkit-slider-thumb'), 'zoom slider');
+    assert.ok(/\.ui-model-menu__surface\s*\{[^}]*position:\s*fixed\b/.test(css), 'model menu');
+    assert.ok(/\.ui-reference-editor\s*\{[^}]*white-space:\s*pre-wrap\b/.test(css), 'reference editor');
+  } finally { cleanup(); }
+});
+
 
 test('shared selects retain values across theme changes, disable during initialization and unmount with the view', async () => {
   const ui = runtime(); const options = props({ parameters: { uiMode: 'quick' } }); const cleanup = ui.mount(ui.root, options);

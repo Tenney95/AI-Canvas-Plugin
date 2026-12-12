@@ -12,9 +12,11 @@
 
 ## 安装
 
-**视频复刻 v0.3.0 需要支持 `video.replicaPrepareOnly` 的 AI Canvas。** 正式版 v0.11.23 缺少该能力，请继续使用 [v0.2.1](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.2.1)。旧版会自动提交视频生成并尝试合成，可能产生费用。
+**视频复刻 v0.3.1 需要支持 `video.replicaPrepareOnly` 的 AI Canvas，正式版 v0.11.24 已支持。** 如果从插件市场安装，请关闭视频复刻面板，在插件市场刷新并更新，再重新打开面板。此版本修复了时间轴缩略图竖排、刻度重叠和下拉框重复显示的问题。
 
-1. 从 [v0.3.0 发布页](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.3.0) 下载并解压 `video-replica-0.3.0.zip`，保留插件目录内的文件结构。
+手动安装步骤如下。
+
+1. 从 [v0.3.1 发布页](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.3.1) 下载并解压 `video-replica-0.3.1.zip`，保留插件目录内的文件结构。
 2. 在 AI Canvas 的插件设置中导入插件目录中的 `manifest.json`。视频复刻的入口是 `video-replica/manifest.json`。
 3. 按宿主提示完成启用确认，并根据插件使用说明准备所需环境。
 
