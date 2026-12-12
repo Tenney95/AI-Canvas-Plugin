@@ -6,18 +6,18 @@
     "python.mediaWorkspace",
     "invocation.cancel",
     "tool.effectBudgets",
-    "video.nodeSetGeneration",
     "prompt.mentions",
     "video.replicaPipeline",
+    "video.replicaPrepareOnly",
     "video.playbackPreview"
   ],
   "runtime": "python",
   "id": "com.aicanvas.video-replica",
   "name": "视频复刻",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": "AI Canvas",
   "repository": "https://github.com/Tenney95/AI-Canvas-Plugin",
-  "description": "一键复刻完整视频，可按模型能力自动分段或手动打点，提取音频对白、制作 ReShot 控制素材，通过已配置视频模型或 ComfyUI 生成并合成。",
+  "description": "按模型能力自动分段或手动打点，在画布创建视频节点，准备提示词、控制素材和音频。检查后可在节点手动生成视频。",
   "license": "Apache-2.0",
   "category": "media",
   "keywords": [
@@ -40,7 +40,7 @@
   ],
   "ui": {
     "entry": "ui.js",
-    "integrity": "sha256-84fa5da9876f644d820177c8a050c729a773d71289119ce1ec57563a3ebe8e4f",
+    "integrity": "sha256-89a6541128190e6cc9221340606bcc0bf7f7604619653c86d720da0936149941",
     "exports": {
       "replica": "VideoReplica"
     }
@@ -54,7 +54,7 @@
           "mediaWorkspace": true
         },
         "title": "视频复刻",
-        "description": "自动分段、准备控制素材并生成完整复刻视频",
+        "description": "为各段创建视频节点、提示词和参考素材，供手动生成视频",
         "placements": [
           "node-context-menu",
           "node-toolbar"
@@ -75,15 +75,14 @@
         },
         "dialog": {
           "title": "视频复刻",
-          "description": "选择模型后一键复刻全片，也可在时间轴手动打点。",
-          "submitLabel": "一键复刻",
+          "description": "按模型能力和时间轴切点创建节点，视频由你在画布手动生成。",
+          "submitLabel": "创建分段节点",
           "fields": [],
           "ui": "replica",
           "presentation": "window"
         },
         "output": {
           "mode": "create-node-set",
-          "generateVideos": true,
           "nodeTypes": [
             "source-video",
             "ai-markdown",
@@ -98,6 +97,44 @@
             "shotlistRows",
             "frameAnalysis",
             "prompt"
+          ]
+        }
+      },
+      {
+        "id": "extract-depth",
+        "pythonExecution": {
+          "timeoutSeconds": 120,
+          "mediaWorkspace": true
+        },
+        "title": "提取深度视频",
+        "placements": [
+          "node-toolbar"
+        ],
+        "icon": "lucide:layers",
+        "nodeTypes": [
+          "source-video",
+          "ai-video"
+        ],
+        "inputFields": [
+          "label"
+        ],
+        "resourceAccess": {
+          "self": true
+        },
+        "dialog": {
+          "title": "提取深度视频",
+          "description": "离线提取当前视频的深度，并在画布添加一个视频节点。支持 30 秒以内的本地视频。",
+          "submitLabel": "提取",
+          "fields": []
+        },
+        "output": {
+          "mode": "create-node-set",
+          "nodeTypes": [
+            "source-video"
+          ],
+          "maxNodes": 1,
+          "fields": [
+            "label"
           ]
         }
       }

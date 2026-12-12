@@ -6,6 +6,7 @@ import MentionPicker from '@host/MentionPicker';
 import Select from '@host/Select';
 import ModelPicker from '@host/ModelPicker';
 import Timeline from '@host/Timeline';
+import { setLocale as setPickerLocale } from '@host/i18n';
 import sharedUiKitCss from '@host/ui-kit.css';
 import sharedPickerCss from '@host/mention-picker.css';
 import sharedBaseCss from '@host/base.css';
@@ -75,7 +76,7 @@ function createTimelineRenderer(container) {
       playPreview: '播放', pausePreview: '暂停',
       videoPlayback: '视频预览', silentPlayback: '视频预览 · 无音频',
       generationRequired: '请选择当前应用可用的视频模型 / ComfyUI 视频工作流。',
-      help: '使用说明', segmentHint: '与模型或工作流时长一致', feeNotice: '模型分析与视频生成可能产生费用。',
+      help: '使用说明', segmentHint: '与模型或工作流时长一致',
       playReadError: '播放预览读取失败；请重新打开面板后再试，抽帧预览仍可使用。',
       playError: '播放预览不可用；抽帧预览仍可使用。', settings: '复刻要求', character: '替换角色', characterHint: '留空保留原角色；例如：穿红色风衣的短发女性',
       scene: '替换场景', sceneHint: '留空保留原场景', style: '视觉风格', styleHint: '例如：写实电影、低饱和、逆光',
@@ -97,7 +98,7 @@ function createTimelineRenderer(container) {
       playPreview: 'Play', pausePreview: 'Pause',
       videoPlayback: 'Video preview', silentPlayback: 'Video preview · no audio',
       generationRequired: 'Choose an available video model or ComfyUI workflow.',
-      help: 'Instructions', segmentHint: 'Match the model or workflow duration', feeNotice: 'Model analysis and video generation may incur charges.',
+      help: 'Instructions', segmentHint: 'Match the model or workflow duration',
       playReadError: 'Playback preview could not be read. Reopen the panel to retry; extracted frame previews remain available.',
       playError: 'Playback unavailable; extracted frame previews remain available.', settings: 'Replica requirements', character: 'Replace character', characterHint: 'Leave empty to keep the original character',
       scene: 'Replace scene', sceneHint: 'Leave empty to keep the original scene', style: 'Visual style', styleHint: 'For example: cinematic, desaturated, backlit',
@@ -113,55 +114,59 @@ function createTimelineRenderer(container) {
     },
   };
   Object.assign(STRINGS['zh-CN'], {
-    quickTitle: '一键复刻完整视频', quickHint: '自动准备控制视频、识别对白、逐段生成并合成。也可以打点指定切分位置。',
-    quickReady: '参考视频已就绪。选择模型后可直接复刻完整视频。', quickStart: '一键复刻',
-    quickControlHint: '深度/骨架需要预备本机 ReShot 与权重。宿主检查所选模型的参考视频能力，再生成素材与视频。',
+    quickTitle: '准备复刻节点', quickHint: '按段创建视频节点、提示词和参考素材。请在画布检查后手动生成视频。',
+    quickReady: '参考视频已就绪。可打点指定切分位置，或按模型限制自动分段。', quickStart: '创建分段节点',
+    quickControlHint: '所选视频模型决定分段上限和节点参数。使用 ReShot 处理深度或骨架时需先准备本机权重。',
+    followSource: '跟随原片', upgradeHost: '请升级 AI Canvas。当前版本不支持仅创建节点，为避免自动提交视频，已禁用启动。',
     zoomIn: '放大', zoomOut: '缩小', fitTimeline: '适应', cutMarker: '手动切点', timeline: '生成段时间轴', cutTime: '打点位置（秒）',
     addCut: '添加切点', addPlaybackCut: '在当前播放位置打点', removeCut: '删除切点', clearCuts: '恢复自动分段',
     cutsHint: '首尾自动保留；手动区间超过模型上限时会继续拆分，完整覆盖原片。',
     segmentSeconds: '每段最长（秒）', durationUnknown: '此模型/工作流未声明时长能力，请确认下面的段长符合其设置。',
     incompatibleVideo: '所选模型不支持参考视频，无法使用控制视频，请更换模型。',
-    replicaUnavailable: '此通道暂不支持一键全片复刻，请选择其他视频模型或工作流。',
+    replicaUnavailable: '此通道暂不支持准备复刻节点，请选择其他视频模型或工作流。',
     workflowGroup: '工作流', workflowGroupHint: 'ComfyUI、RunningHub 与工作流 API',
-    quickAudio: '成片音频', originalAudio: '保留原片对白、音乐与环境音', modelAudio: '使用模型生成音频', muteAudio: '静音',
-    audioHint: '保留原声会覆盖生成片段的音轨；替换角色不会自动克隆或改变声音。',
-    transcribe: '提取原声并转写对白', transcribeHint: '使用应用本地语音识别。转写文本用于提示词和对白文档；无需先手工操作。',
-    estimated: '预计生成', segments: '段', feeHint: '每段会调用视频模型，视觉分析也可能产生费用。',
+    quickAudio: '节点音频', originalAudio: '不请求模型生成声音', modelAudio: '请求模型生成声音',
+    audioHint: '此设置在手动生成时生效，实际声音取决于模型。原片有声音时会单独提取音频，不自动混音。',
+    transcribe: '转写原片对白', transcribeHint: '使用本地语音识别，将每段对白写入对应视频节点的提示词。',
+    estimated: '预计准备', segments: '段', feeHint: '视觉分析可能产生费用。视频需手动生成。',
     startingJob: '正在检查素材、模型与完整分段…', speechRequired: '本地语音模型尚未就绪。首次使用需下载语音模型，再继续复刻。',
-    downloadSpeech: '下载语音模型并继续', jobProgress: '复刻进度', cancelJob: '停止任务', jobContinues: '关闭面板后任务由宿主继续；可在画布查看生成片段和成片。',
+    downloadSpeech: '下载语音模型并继续', jobProgress: '复刻进度', cancelJob: '停止任务', jobContinues: '关闭面板后，宿主会继续准备分段节点。',
     invalidCuts: '切点须为原片内部的有效秒数，不能重复。完整视频最多 300 秒、64 个生成段。', jobInvalid: '宿主返回了无效任务状态，请检查应用版本。',
     refreshJob: '查询任务状态', newJob: '新建复刻', restartJob: '重新开始',
     restartingJob: '正在重新打开复刻界面；请重新确认素材后开始。',
     restartUnavailable: '当前宿主不支持在窗口内重新开始，请关闭后重新打开插件。',
     unknownJob: '提交状态不确定，请核对已有片段与厂商任务，避免重复付费。',
-    succeededJob: '完整复刻已完成，成片已写回画布。', failedJob: '任务未完成，已生成片段保留在画布。',
-    cancelledJob: '任务已停止，已生成片段保留在画布。', pausedJob: '任务已暂停，请在宿主检查已有片段。',
+    succeededJob: '分段节点和提示词已就绪，请在画布检查后手动生成视频。', composedJob: '完整复刻已完成，成片已写回画布。',
+    compositionFailed: '旧任务已生成全部片段，合成失败。请先检查画布中的视频，避免重复生成。',
+    failedJob: '任务未完成，已创建的节点保留在画布。', cancelledJob: '任务已停止，已创建的节点保留在画布。', pausedJob: '任务已暂停，请在画布检查已有节点。',
     cutPlaybackMissing: '请先加载播放预览，或使用时间轴/秒数输入打点。',
   });
   Object.assign(STRINGS['en-US'], {
-    quickTitle: 'Replicate the complete video', quickHint: 'Prepare controls, transcribe dialogue, generate segments and compose automatically. Optional cuts control segment boundaries.',
-    quickReady: 'Reference ready. Choose a model and replicate the complete video.', quickStart: 'Replicate video',
-    quickControlHint: 'Depth/pose require prepared local ReShot weights. The host checks model reference-video capabilities before preparing materials and generating videos.',
+    quickTitle: 'Prepare video nodes', quickHint: 'Create a video node, prompt and references for each segment. Review the nodes on the canvas and generate videos manually.',
+    quickReady: 'Reference ready. Add cuts or let the app split the video based on model limits.', quickStart: 'Create segment nodes',
+    quickControlHint: 'The video model determines segment limits and node settings. ReShot depth and pose controls require local weights.',
+    followSource: 'Match source', upgradeHost: 'Update AI Canvas to prepare nodes without automatic video generation. Starting a task is disabled on this host.',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', fitTimeline: 'Fit', cutMarker: 'Manual cut', timeline: 'Generation timeline', cutTime: 'Cut position (seconds)',
     addCut: 'Add cut', addPlaybackCut: 'Cut at playback position', removeCut: 'Remove cut', clearCuts: 'Reset automatic segments',
     cutsHint: 'Start and end are kept automatically. Intervals above the model limit are split further; the entire source is covered.',
     segmentSeconds: 'Maximum segment (seconds)', durationUnknown: 'This model/workflow has no declared duration capability. Confirm the segment length matches its settings.',
     incompatibleVideo: 'This model cannot accept reference video. Choose a model that supports control videos.',
-    replicaUnavailable: 'This channel does not support complete replication yet. Choose another video model or workflow.',
+    replicaUnavailable: 'This channel cannot prepare video nodes. Choose another video model or workflow.',
     workflowGroup: 'Workflows', workflowGroupHint: 'ComfyUI, RunningHub and workflow APIs',
-    quickAudio: 'Final audio', originalAudio: 'Keep original dialogue, music and ambience', modelAudio: 'Use generated audio', muteAudio: 'Mute',
-    audioHint: 'Original audio replaces generated audio. Replacing a character does not clone or change the voice.',
-    transcribe: 'Extract audio and transcribe dialogue', transcribeHint: 'Uses the app’s local speech recognizer. Text is used for prompts and a dialogue document.',
-    estimated: 'Estimated generation', segments: 'segments', feeHint: 'Each segment calls the video model. Visual analysis may incur additional fees.',
+    quickAudio: 'Node audio', originalAudio: 'Do not request audio', modelAudio: 'Request audio from the model',
+    audioHint: 'This applies when you start generation and depends on model support. Source audio is extracted separately without automatic mixing.',
+    transcribe: 'Transcribe dialogue', transcribeHint: 'Local speech recognition adds each segment’s dialogue to its video prompt.',
+    estimated: 'Estimated plan', segments: 'segments', feeHint: 'Visual analysis may incur charges. Start video generation manually.',
     startingJob: 'Checking materials, model and complete segmentation…', speechRequired: 'Local speech models are not ready. Download them once to continue replication.',
-    downloadSpeech: 'Download speech models and continue', jobProgress: 'Replication progress', cancelJob: 'Stop task', jobContinues: 'The host continues the task after closing this panel. Generated segments and final output appear on the canvas.',
+    downloadSpeech: 'Download speech models and continue', jobProgress: 'Replication progress', cancelJob: 'Stop task', jobContinues: 'The app continues preparing nodes after you close this panel.',
     invalidCuts: 'Cuts must be unique times inside the source. The complete video limit is 300 seconds and 64 segments.', jobInvalid: 'The host returned an invalid task state. Check the app version.',
     refreshJob: 'Refresh task status', newJob: 'New replication', restartJob: 'Start over',
     restartingJob: 'Reopening replication settings. Review the materials before starting.',
     restartUnavailable: 'This host cannot restart within this window. Close and reopen the plugin.',
     unknownJob: 'Submission status is unknown. Check existing segments and provider tasks before making another paid request.',
-    succeededJob: 'Complete replica saved to the canvas.', failedJob: 'Task incomplete. Generated segments remain on the canvas.',
-    cancelledJob: 'Task stopped. Generated segments remain on the canvas.', pausedJob: 'Task paused. Check existing segments in the host.',
+    succeededJob: 'Segment nodes and prompts are ready. Review them on the canvas and generate videos manually.', composedJob: 'Complete replica saved to the canvas.',
+    compositionFailed: 'The previous task generated all segments, but composition failed. Check the videos on the canvas before generating again.',
+    failedJob: 'Task incomplete. Existing nodes remain on the canvas.', cancelledJob: 'Task stopped. Existing nodes remain on the canvas.', pausedJob: 'Task paused. Check existing nodes on the canvas.',
     cutPlaybackMissing: 'Load playback first, or add cuts with the timeline/time input.',
   });
   const CSS = `
@@ -234,6 +239,17 @@ function createTimelineRenderer(container) {
     const known = candidates.filter((value) => Number.isFinite(value) && value > 0);
     return Math.min(30, ...(known.length ? known : [fallback]));
   }
+  function videoParameterChoices(model, hasControl) {
+    const capability = model?.videoCapability;
+    const reference = hasControl ? capability?.inputModeCapabilities?.reference : undefined;
+    const operation = hasControl ? capability?.operationCapabilities?.['video-to-video'] : undefined;
+    const ratios = reference?.ratios ?? operation?.ratios ?? capability?.ratios;
+    return {
+      ratios: (reference?.ratioFromFirstFrame ?? operation?.ratioFromFirstFrame) ? []
+        : ratios ?? ['1:1', '16:9', '9:16', '4:3', '3:4', '21:9', 'adaptive'],
+      resolutions: capability?.resolutions ?? ['480p', '720p', '1080p'],
+    };
+  }
   function planSegments(duration, cuts, maximum) {
     if (!Number.isFinite(duration) || duration <= 0 || duration > 300 || !Number.isFinite(maximum) || maximum <= 0 || maximum > 30
       || !Array.isArray(cuts) || cuts.length > 63 || cuts.some((cut) => !Number.isFinite(cut) || cut <= 0 || cut >= duration)) throw new Error('invalidCuts');
@@ -300,6 +316,7 @@ function createTimelineRenderer(container) {
       && resource.source?.nodeId === props.node.id && typeof resource.mediaType === 'string' && resource.mediaType.startsWith('video/'));
     const models = (props.models || []).filter((model) => model.category === 'text' && (!model.inputModalities || model.inputModalities.includes('image')));
     const videoModels = (props.models || []).filter((model) => model.category === 'video');
+    const canPrepare = Array.isArray(props.host?.capabilities) && props.host.capabilities.includes('video.replicaPrepareOnly');
     state.quickModel = videoModels.find((model) => supportsQuickVideo(model) && model.videoCapability?.maxVideoReferences !== 0)?.id || '';
     state.model = models[0]?.id || '';
     const objectUrls = new Set();
@@ -358,7 +375,8 @@ function createTimelineRenderer(container) {
       if (Number.isFinite(draft.maxSegmentSeconds) && draft.maxSegmentSeconds > 0 && draft.maxSegmentSeconds <= 300) state.maxSegmentSeconds = draft.maxSegmentSeconds;
       if (Array.isArray(draft.cuts)) state.cuts = draft.cuts.filter((value) => Number.isFinite(value) && value > 0 && value < state.duration).slice(0, 63);
       if (Array.isArray(draft.controls)) state.controls = new Set(draft.controls.filter((value) => ['depth', 'pose', 'canny'].includes(value)));
-      if (['original', 'model', 'mute'].includes(draft.audioMode)) state.audioMode = draft.audioMode;
+      // 原来的“静音”和“保留原声”均不向视频模型请求声音。
+      state.audioMode = draft.audioMode === 'model' ? 'model' : 'original';
       if (typeof draft.transcribe === 'boolean') state.transcribe = draft.transcribe;
       for (const item of (Array.isArray(draft.mentions) ? draft.mentions : []).slice(0, 50)) {
         try {
@@ -669,7 +687,7 @@ function createTimelineRenderer(container) {
       if (quickSummary) {
         if (state.job) quickSummary.textContent = `${t('jobProgress')}: ${state.job.completedSegments}/${state.job.totalSegments} ${t('segments')}`;
         else try { const planned = planSegments(state.duration, state.cuts, segmentLimit(videoModels.find((model) => model.id === state.quickModel), state.maxSegmentSeconds));
-          quickSummary.textContent = `${t('estimated')} ${planned.length} ${t('segments')} · ${t(`${state.audioMode}Audio`)}. ${t('feeHint')}`;
+          quickSummary.textContent = [`${t('estimated')} ${planned.length} ${t('segments')}`, state.model && t('feeHint')].filter(Boolean).join(' · ');
         } catch { quickSummary.textContent = t('invalidCuts'); }
       }
     }
@@ -802,7 +820,11 @@ function createTimelineRenderer(container) {
       if (Number.isFinite(state.job?.updatedAt) && Number.isFinite(job.updatedAt) && job.updatedAt < state.job.updatedAt) return;
       if (jobTerminal() && !['succeeded', 'failed', 'cancelled', 'paused', 'unknown'].includes(job.status)) return;
       state.job = job; state.error = ['failed', 'unknown'].includes(job.status);
-      const terminalKeys = { succeeded: 'succeededJob', failed: 'failedJob', cancelled: 'cancelledJob', paused: 'pausedJob', unknown: 'unknownJob' };
+      // 旧版写入全部片段后才会进入 87% 起的合成阶段。新版的进度只统计已就绪节点。
+      const legacyComposition = job.stage === '全片复刻未完成' && job.completedSegments === job.totalSegments
+        && !job.outputNodeId && job.progress >= .87 && job.progress < 1;
+      const terminalKeys = { succeeded: job.outputNodeId ? 'composedJob' : 'succeededJob',
+        failed: legacyComposition ? 'compositionFailed' : 'failedJob', cancelled: 'cancelledJob', paused: 'pausedJob', unknown: 'unknownJob' };
       state.status = terminalKeys[job.status] ? `${t(terminalKeys[job.status])}${job.error ? ` ${job.error}` : ''}` : `${t('jobProgress')}: ${job.stage || job.status}`;
       if (jobTerminal() && jobTimer !== null) { clearTimeout(jobTimer); jobTimer = null; }
     }
@@ -826,7 +848,7 @@ function createTimelineRenderer(container) {
       if (pollFailures < 3) schedulePoll();
     }
     async function startJob(downloadSpeech = false) {
-      if (state.disposed || locked() || props.busy || state.job) return;
+      if (!canPrepare || state.disposed || locked() || props.busy || state.job) return;
       const model = videoModels.find((item) => item.id === state.quickModel);
       if (!model) { state.status = t('generationRequired'); state.error = true; render(); return; }
       if (!supportsQuickVideo(model)) { state.status = t('replicaUnavailable'); state.error = true; render(); return; }
@@ -942,8 +964,9 @@ function createTimelineRenderer(container) {
       const row = element('div', 'vr-row');
       const progress = element('progress', 'vr-progress min-w-0 flex-1 basis-32'); progress.max = 1; progress.value = state.job.progress > 1 ? state.job.progress / 100 : state.job.progress;
       progress.setAttribute('aria-label', t('jobProgress'));
-      row.append(progress, element('span', 'ui-text-muted tabular-nums', `${state.job.completedSegments}/${state.job.totalSegments} · ${Math.round(progress.value * 100)}%`),
-        element('span', 'ui-text-muted', t('jobContinues'))); return row;
+      row.append(progress, element('span', 'ui-text-muted tabular-nums', `${state.job.completedSegments}/${state.job.totalSegments} · ${Math.round(progress.value * 100)}%`));
+      if (jobActive()) row.append(element('span', 'ui-text-muted', t('jobContinues')));
+      return row;
     }
     function render() {
       if (state.disposed) return;
@@ -957,6 +980,7 @@ function createTimelineRenderer(container) {
       for (const dispose of domListeners) dispose(); domListeners = [];
       playbackToggle = null;
       stopPlaybackElement();
+      setPickerLocale(STRINGS[props.locale] ? props.locale : 'en-US');
       if (root.ownerDocument.documentElement) root.ownerDocument.documentElement.dataset.theme = props.theme;
       root.replaceChildren(); const container = element('div', 'vr vr-stack'); container.dataset.theme = props.theme;
       const style = element('style'); style.textContent = sharedBaseCss + sharedUiKitCss + sharedPickerCss + CSS; container.append(style);
@@ -970,6 +994,7 @@ function createTimelineRenderer(container) {
         heading.append(status);
       }
       container.append(heading);
+      if (!canPrepare && !state.job) container.append(element('p', 'ui-alert is-error', t('upgradeHost')));
       if (!STRINGS[props.locale]) container.append(element('p', 'ui-alert', t('localeFallback')));
       if (state.job && (!video || (props.parameters?.replicaJob && !restoredUi))) {
         container.append(renderJobProgress());
@@ -1036,7 +1061,11 @@ function createTimelineRenderer(container) {
       const controls = element('div', 'vr-row'); controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', t('controls'));
       controls.append(element('span', 'ui-field__label', t('controls')));
       for (const key of ['depth', 'pose', 'canny']) { const label = element('label'); const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.checked = state.controls.has(key); checkbox.disabled = locked(); checkbox.dataset.control = key;
-        listen(checkbox, 'change', () => { if (checkbox.checked) state.controls.add(key); else state.controls.delete(key); updateSummary(); }); label.append(checkbox, element('span', '', t(key))); controls.append(label); }
+        listen(checkbox, 'change', () => {
+          const hadControl = state.controls.size > 0;
+          if (checkbox.checked) state.controls.add(key); else state.controls.delete(key);
+          if (hadControl !== (state.controls.size > 0)) render();
+        }); label.append(checkbox, element('span', '', t(key))); controls.append(label); }
       settingsBody.append(controls);
       settingsBody.append(modelField(t('generationModel'), state.quickModel, videoModels,
         (value) => { state.quickModel = value; render(); }, 'quick-model', t('chooseVideo')));
@@ -1049,18 +1078,21 @@ function createTimelineRenderer(container) {
         durationRow.append(durationField, hint); settingsBody.append(durationRow); helpTexts.add(t('durationUnknown'));
       }
       settingsBody.append(modelField(t('model'), state.model, models,
-        (value) => { state.model = value; }, 'model', t('optional')));
+        (value) => { state.model = value; updateSummary(); }, 'model', t('optional')));
       settingsBody.append(selectField(t('quickAudio'), state.audioMode,
-        ['original', 'model', 'mute'].map((value) => ({ value, label: t(`${value}Audio`) })),
-        (value) => { state.audioMode = value; updateSummary(); }, 'audio-mode'));
+        ['original', 'model'].map((value) => ({ value, label: t(`${value}Audio`) })),
+        (value) => { state.audioMode = value; }, 'audio-mode'));
       helpTexts.add(t('audioHint'));
       const audio = element('label'); const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.checked = state.transcribe; checkbox.disabled = locked(); checkbox.dataset.field = 'transcribe';
       listen(checkbox, 'change', () => { state.transcribe = checkbox.checked; }); audio.append(checkbox, element('span', '', t('transcribe')));
       settingsBody.append(audio); helpTexts.add(t('transcribeHint'));
+      const { ratios, resolutions } = videoParameterChoices(chosen, state.controls.size > 0);
+      if (!ratios.includes(state.aspectRatio)) state.aspectRatio = '';
+      if (!resolutions.includes(state.resolution)) state.resolution = '';
       const params = element('div', 'vr-parameter-pair'); params.append(selectField(t('aspectRatio'), state.aspectRatio,
-        [{ value: '', label: t('modelDefault') }, ...['1:1', '16:9', '9:16', '4:3', '3:4', '21:9', 'adaptive'].map((value) => ({ value, label: value }))],
+        [{ value: '', label: t('followSource') }, ...ratios.map((value) => ({ value, label: value }))],
         (value) => { state.aspectRatio = value; }, 'generation-ratio'), selectField(t('resolution'), state.resolution,
-        [{ value: '', label: t('modelDefault') }, ...['480p', '720p', '1080p'].map((value) => ({ value, label: value }))],
+        [{ value: '', label: t('modelDefault') }, ...resolutions.map((value) => ({ value, label: value }))],
         (value) => { state.resolution = value; }, 'generation-resolution')); settingsBody.append(params);
       if (chosen?.provider === 'comfyui') helpTexts.add(t('comfyHint'));
       const help = element('details', 'vr-help'); help.open = state.helpOpen;
@@ -1078,7 +1110,7 @@ function createTimelineRenderer(container) {
       footer.append(summary, action(t('close'), 'close', () => props.close(), false));
       appendJobActions(footer);
       if (!state.job) footer.append(action(t(state.speechRequired ? 'downloadSpeech' : 'quickStart'), state.speechRequired ? 'download-speech' : 'quick-start',
-        () => startJob(state.speechRequired), locked() || Boolean(props.busy) || !state.duration || Boolean(state.job), true));
+        () => startJob(state.speechRequired), !canPrepare || locked() || Boolean(props.busy) || !state.duration || Boolean(state.job), true));
       container.append(footer);
       root.append(container); root.scrollTop = scrollTop; updateSummary();
     }

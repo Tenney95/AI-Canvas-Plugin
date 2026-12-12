@@ -169,15 +169,22 @@ def main():
             duration = count / fps
             if not math.isfinite(duration) or duration <= 0:
                 raise ValueError("invalid_video")
-            if any(s["outPoint"] > duration + 1.0 / fps for s in job["shots"]):
-                raise ValueError("outside_video")
+            source_limit = job.get("fullSourceMaxSeconds")
+            if source_limit is not None:
+                if duration > source_limit + 1e-6:
+                    raise ValueError("source_too_long")
+                shots = [{"key": "source", "inPoint": 0.0, "outPoint": duration}]
+            else:
+                shots = job["shots"]
+                if any(s["outPoint"] > duration + 1.0 / fps for s in shots):
+                    raise ValueError("outside_video")
         finally:
             cap.release()
         ffmpeg, configs, segments = job["ffmpeg"], [], []
         # 禁止在执行阶段联网下载权重。Small 与 DWPose 使用用户预备的 HF 缓存。
         if any(c in ("depth", "pose") for c in job["controls"]):
             from reshot import RunConfig, run_many
-        for index, shot in enumerate(job["shots"]):
+        for index, shot in enumerate(shots):
             remaining()
             segment = output / ("_segment_%02d.mp4" % index)
             segments.append(segment)
@@ -254,7 +261,7 @@ def main():
                     or not math.isfinite(fps) or not math.isfinite(frames)
                     or fps <= 0 or frames <= 0 or width < 2 or height < 2):
                     raise RuntimeError("invalid_output")
-                shot = next(s for s in job["shots"] if s["key"] == artifact["shotKey"])
+                shot = next(s for s in shots if s["key"] == artifact["shotKey"])
                 wanted = shot.get("referenceDuration", shot["outPoint"] - shot["inPoint"])
                 if abs(frames / fps - wanted) > max(0.15, 2.0 / fps):
                     raise RuntimeError("duration_mismatch")
@@ -271,7 +278,8 @@ except TimeoutError:
 except ImportError:
     result = {"ok": False, "code": "dependencies"}
 except ValueError as error:
-    result = {"ok": False, "code": str(error) if str(error) in ("invalid_video", "outside_video") else "processing"}
+    code = str(error)
+    result = {"ok": False, "code": code if code in ("invalid_video", "outside_video", "source_too_long") else "processing"}
 except BaseException:
     result = {"ok": False, "code": "processing"}
 sys.stdout.write(json.dumps(result, separators=(",", ":")))
@@ -279,6 +287,9 @@ sys.stdout.write(json.dumps(result, separators=(",", ":")))
 
 
 def _run_worker(job, seconds):
+    full_source = job.get("fullSourceMaxSeconds") is not None
+    timeout_message = ("深度视频提取超时，请裁剪成更短的片段后重试。" if full_source else
+                       "本批处理超过时间限制，请减少镜头或改用线稿。")
     environment = dict(os.environ)
     environment.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                         "HF_HUB_DISABLE_TELEMETRY": "1", "PYTHONIOENCODING": "utf-8"})
@@ -290,7 +301,7 @@ def _run_worker(job, seconds):
             timeout=seconds, check=False,
             creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0))
     except subprocess.TimeoutExpired:
-        raise ReplicaError("本批处理超过时间限制，请减少镜头或改用线稿。") from None
+        raise ReplicaError(timeout_message) from None
     except OSError:
         raise ReplicaError("无法启动本机 Python 处理进程，请检查运行环境。") from None
     try:
@@ -301,13 +312,15 @@ def _run_worker(job, seconds):
         status = {}
     if process.returncode != 0 or status.get("ok") is not True:
         messages = {
-            "timeout": "本批处理超过时间限制，请减少镜头或改用线稿。",
+            "timeout": timeout_message,
             "dependencies": "处理依赖未就绪，请先运行环境准备脚本并重启 AI Canvas。",
             "invalid_video": "无法读取参考视频，请使用可播放的 MP4 文件。",
             "outside_video": "镜头范围超出参考视频，请调整切点。",
+            "source_too_long": "视频超过 %d 秒，请先裁剪再提取深度视频。" % MAX_SEGMENT_SECONDS,
         }
-        raise ReplicaError(messages.get(status.get("code"),
-            "控制视频处理失败。请检查离线权重、显存与磁盘空间，或改用线稿。"))
+        failure_message = ("深度视频提取失败，请检查离线权重、显存与磁盘空间。" if full_source else
+                           "控制视频处理失败。请检查离线权重、显存与磁盘空间，或改用线稿。")
+        raise ReplicaError(messages.get(status.get("code"), failure_message))
 
 
 def _escape_markdown_plain(value):
@@ -406,5 +419,22 @@ def replicate(input_value):
             "message": "已创建 %d 个分段方案和 %d 个控制视频。" % (len(shots), len(artifacts))}
 
 
+def extract_depth(input_value):
+    resources = input_value.get("resources") if isinstance(input_value, dict) else None
+    source_refs = resources.get("self") if isinstance(resources, dict) else None
+    if not isinstance(source_refs, list) or len(source_refs) != 1 or not isinstance(source_refs[0], dict):
+        raise ReplicaError("请先将视频导入当前项目，再提取深度视频。")
+    resource_id = source_refs[0].get("resourceId")
+    if not isinstance(resource_id, str) or not resource_id:
+        raise ReplicaError("当前视频的资源授权无效，请重试。")
+    source, output = _native_paths(input_value, resource_id)
+    artifact = {"key": "depth", "fileName": "depth_%s.mp4" % uuid.uuid4().hex, "mediaType": "video/mp4"}
+    _run_worker({"source": str(source), "output": str(output), "ffmpeg": _ffmpeg_binary(),
+                 "seconds": WORK_SECONDS, "fullSourceMaxSeconds": MAX_SEGMENT_SECONDS, "controls": ["depth"],
+                 "artifacts": [{**artifact, "shotKey": "source", "control": "depth"}]}, WORK_SECONDS)
+    node = {"key": "depth", "nodeType": "source-video", "artifactKey": artifact["key"], "data": {"label": "深度视频"}}
+    return {"data": {"nodes": [node], "edges": []}, "artifacts": [artifact], "message": "已提取深度视频。"}
+
+
 if "define_plugin" in globals():
-    define_plugin({"tools": {"replicate": replicate}})
+    define_plugin({"tools": {"replicate": replicate, "extract-depth": extract_depth}})

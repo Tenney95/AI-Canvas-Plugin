@@ -216,6 +216,7 @@ function runtime() {
     removeEventListener(name, fn) { events.get(name)?.delete(fn); },
   };
   const context = createContext({ window, Blob, Uint8Array, atob, createReferenceEditor: mockReferenceEditor,
+    setPickerLocale: (locale) => { doc.documentElement.lang = locale; },
     createElement: (tag, properties, ...children) => {
       const node = doc.createElement(tag);
       for (const [name, value] of Object.entries(properties || {})) {
@@ -246,6 +247,7 @@ function runtime() {
 function props(overrides = {}) {
   return {
     locale: 'zh-CN', theme: 'dark', busy: false, node: { id: 'video-node', data: {} }, parameters: { uiMode: 'advanced' },
+    host: { capabilities: ['video.replicaPipeline', 'video.replicaPrepareOnly'] },
     models: [{ id: 'vision', name: 'Vision', category: 'text', provider: 'test', inputModalities: ['text', 'image'] },
       { id: 'general/video-model', name: 'Relay video', category: 'video', provider: 'relay' },
       { id: 'comfyui/video-workflow', name: 'Comfy video workflow', category: 'video', provider: 'comfyui' }],
@@ -286,6 +288,7 @@ function typeAt(node, value) { node.value = value; node.setSelectionRange(value.
 
 test('missing local resource fails before any effect and unsupported locale falls back explicitly', () => {
   const ui = runtime(); let effects = 0; const cleanup = ui.mount(ui.root, props({ locale: 'ja-JP', resources: { self: [] }, runEffect: async () => { effects++; } }));
+  assert.equal(ui.root.ownerDocument.documentElement.lang, 'en-US');
   assert.match(texts(ui.root), /Download and import/); assert.match(texts(ui.root), /uses English/); assert.equal(effects, 0); cleanup();
   assert.ok([...ui.events.values()].every((listeners) => listeners.size === 0));
 });
@@ -515,13 +518,15 @@ test('business source avoids HTML injection, direct network, environment and hos
 
 test('shared renderer receives bounded preview metadata and is disposed on close and rerender', async () => {
   const ui = runtime(); const options = props(); const run = options.runEffect; const requests = [];
-  const ref = { ...reference(), thumbnailDataUrl: sample, thumbnailCrop: { x: .1, y: .2, width: .5, height: .6 }, badge: '全局' };
+  const ref = { ...reference(), thumbnailDataUrl: sample, thumbnailCrop: { x: .1, y: .2, width: .5, height: .6 }, badge: '全局',
+    audioPreviewUrl: 'https://example.invalid/voice.wav', video: { src: 'https://example.invalid/video.mp4' } };
   options.runEffect = (request) => { if (request.type !== 'prompt.mentions') return run(request); requests.push(request); return Promise.resolve(mentionResponse([ref])); };
   const cleanup = ui.mount(ui.root, options); await flush(); let input = find(ui.root, (item) => item.dataset.field === 'character');
   typeAt(input, '@'); await flush(); const first = ui.renderers.at(-1);
   assert.equal(requests[0].preview, true); assert.equal(first.props.items[0].thumbnailUrl, sample);
   assert.deepEqual(clone(first.props.items[0].thumbnailCrop), ref.thumbnailCrop); assert.equal(first.props.items[0].badge, '全局');
   assert.equal(first.props.items[0].icon, 'lucide:user'); assert.equal(first.props.items[0].audioPreviewUrl, undefined);
+  assert.equal(first.props.items[0].video, undefined);
   input.dispatch('keydown', { key: 'ArrowDown' }); assert.ok(first.updates >= 3);
   input.dispatch('keydown', { key: 'Escape' }); assert.equal(first.disposals, 1);
   typeAt(input, '@'); await flush(); const second = ui.renderers.at(-1);
@@ -559,26 +564,105 @@ test('full-film segment planning respects model maximums and optional user cuts 
   assert.equal(helpers.segmentLimit({ videoCapability: { maxDuration: 30, inputConstraints: { referenceVideo: { durationSeconds: { max: 15 } } } } }), 30);
   assert.equal(helpers.segmentLimit({ videoCapability: { durations: [5, 10] } }), 10);
 });
-test('default one-click mode starts the full film without shot detection or manual extraction', async () => {
+test('default preparation creates a node plan with the source ratio and no automatic video submission', async () => {
   const ui = runtime(); const requests = [];
   const cleanup = ui.mount(ui.root, quickProps(async (request) => { requests.push(clone(request)); return { ok: true, value: jobSnapshot() }; })); await flush();
   assert.equal(find(ui.root, (node) => node.dataset.action === 'detect'), undefined);
-  assert.match(texts(ui.root), /预计生成 2 段/);
+  assert.match(texts(ui.root), /预计准备 2 段/);
+  assert.match(texts(ui.root), /视觉分析可能产生费用/);
+  assert.match(texts(ui.root), /手动生成/);
+  assert.equal(find(ui.root, (node) => node.dataset.action === 'quick-start').textContent, '创建分段节点');
+  assert.equal(find(ui.root, (node) => node.dataset.field === 'generation-ratio').children[0].textContent, '跟随原片');
   edit(ui.root, 'character', reference().token); edit(ui.root, 'scene', '新场景'); await click(ui.root, 'quick-start');
   assert.equal(requests.length, 1); assert.equal(requests[0].type, 'video.replicaJob.start');
   assert.equal(requests[0].modelId, 'general/video-model'); assert.equal(requests[0].maxSegmentSeconds, 30);
   assert.equal(requests[0].audioMode, 'original'); assert.equal(requests[0].transcribe, true); assert.equal(requests[0].character, reference().token);
+  assert.equal(Object.hasOwn(requests[0], 'aspectRatio'), false);
   assert.equal(requests[0].operation, undefined); assert.deepEqual(requests[0].cuts, []); assert.deepEqual(requests[0].controls, ['depth']);
   assert.equal(ui.timers.size, 1); assert.equal([...ui.timers.values()][0].delay, 2000);
   assert.equal(find(ui.root, (node) => node.dataset.field === 'character').disabled, true);
   assert.equal(find(ui.root, (node) => node.dataset.action === 'close').disabled, false);
   cleanup(); assert.equal(ui.timers.size, 0); assert.equal(requests.some((request) => request.type === 'video.replicaJob.cancel'), false);
 });
+test('a host without the preparation-only capability cannot start a paid legacy video job', async () => {
+  for (const host of [undefined, { capabilities: ['video.replicaPipeline'] }]) {
+    const ui = runtime(); const requests = [];
+    const cleanup = ui.mount(ui.root, quickProps(async (request) => { requests.push(request); }, { host })); await flush();
+    const button = find(ui.root, (node) => node.dataset.action === 'quick-start');
+    assert.equal(button.disabled, true);
+    assert.match(texts(ui.root), /升级 AI Canvas/);
+    button.dispatch('click'); await flush();
+    assert.deepEqual(requests, []); cleanup();
+  }
+});
+
+test('supported overrides survive model changes and incompatible ones reset before submission', async () => {
+  for (const supported of [true, false]) {
+    const ui = runtime(); const base = quickProps(); const requests = [];
+    const models = [base.models[0], base.models[1], { ...base.models[1], id: 'general/other',
+      videoCapability: { maxDuration: 30, ratios: ['16:9', '9:16'], resolutions: ['768P', '2K'],
+        inputModeCapabilities: { reference: { ratios: supported ? ['9:16', '3:2'] : ['16:9', '3:2'] } } } }];
+    const cleanup = ui.mount(ui.root, quickProps(async (request) => {
+      requests.push(clone(request)); return { ok: true, value: jobSnapshot() };
+    }, { models })); await flush();
+    select(ui.root, 'generation-ratio', '9:16'); select(ui.root, 'generation-resolution', '1080p');
+    select(ui.root, 'quick-model', 'general/other');
+    const ratio = find(ui.root, (node) => node.dataset.field === 'generation-ratio');
+    assert.equal(ratio.value, supported ? '9:16' : '');
+    assert.deepEqual(ratio.children.map((option) => option.value), ['', supported ? '9:16' : '16:9', '3:2']);
+    assert.equal(find(ui.root, (node) => node.dataset.field === 'generation-resolution').value, '');
+    select(ui.root, 'generation-resolution', '768P'); select(ui.root, 'audio-mode', 'model');
+    await click(ui.root, 'quick-start');
+    assert.equal(requests[0].aspectRatio, supported ? '9:16' : undefined);
+    assert.equal(requests[0].resolution, '768P'); assert.equal(requests[0].audioMode, 'model');
+    cleanup();
+  }
+});
+
+test('node preparation and a previous composed output have distinct success messages', async () => {
+  for (const oldOutput of [false, true]) {
+    const ui = runtime(); const requests = [];
+    const snapshot = jobSnapshot({ status: 'succeeded', completedSegments: 2, progress: 1,
+      ...(oldOutput ? { outputNodeId: 'existing-output' } : {}) });
+    const cleanup = ui.mount(ui.root, props({ parameters: { replicaLastJob: snapshot, replicaUi: savedReplicaUi() },
+      async runEffect(request) { requests.push(request); } })); await flush();
+    assert.match(texts(ui.root), oldOutput ? /成片已写回画布/ : /分段节点和提示词已就绪/);
+    assert.match(texts(ui.root), /2\/2 · 100%/);
+    if (!oldOutput) {
+      assert.match(texts(ui.root), /分段节点和提示词已就绪.*手动生成视频/);
+      assert.doesNotMatch(texts(ui.root), /成片已写回画布/);
+    }
+    assert.deepEqual(requests, []);
+    cleanup();
+  }
+});
+
+test('only a historical composition failure explains 2/2 at 87% and never resubmits', async () => {
+  for (const [stage, completedSegments, progress, legacy] of [
+    ['全片复刻未完成', 2, .87, true],
+    ['全片复刻未完成', 1, .87, false],
+    ['全片复刻未完成', 2, .85, false],
+    ['分段节点准备失败', 2, .87, false],
+    ['分段节点准备失败', 2, 1, false],
+  ]) {
+    const ui = runtime(); const requests = [];
+    const snapshot = jobSnapshot({ status: 'failed', stage, completedSegments, progress, error: '保留错误原因' });
+    const cleanup = ui.mount(ui.root, props({ parameters: { replicaLastJob: snapshot, replicaUi: savedReplicaUi() },
+      async runEffect(request) { requests.push(request); } })); await flush();
+    assert.equal(texts(ui.root).includes('旧任务已生成全部片段，合成失败'), legacy);
+    if (legacy) assert.match(texts(ui.root), /2\/2 · 87%/);
+    assert.match(texts(ui.root), /保留错误原因/);
+    assert.doesNotMatch(texts(ui.root), /分段节点和提示词已就绪|成片已写回画布/);
+    assert.equal(find(ui.root, (node) => node.dataset.action === 'new-job').textContent, '重新开始');
+    assert.deepEqual(requests, []); cleanup();
+  }
+});
+
 test('manual cut points can be added, removed and reset while overlong intervals remain split', async () => {
   const ui = runtime(); const requests = [];
   const cleanup = ui.mount(ui.root, quickProps(async (request) => { requests.push(clone(request)); return { ok: true, value: jobSnapshot({ totalSegments: 3 }) }; })); await flush();
-  edit(ui.root, 'cut-time', 20); await click(ui.root, 'add-cut'); assert.match(texts(ui.root), /预计生成 3 段/);
-  await click(ui.root, 'remove-cut-20'); assert.match(texts(ui.root), /预计生成 2 段/);
+  edit(ui.root, 'cut-time', 20); await click(ui.root, 'add-cut'); assert.match(texts(ui.root), /预计准备 3 段/);
+  await click(ui.root, 'remove-cut-20'); assert.match(texts(ui.root), /预计准备 2 段/);
   edit(ui.root, 'cut-time', 20); await click(ui.root, 'add-cut');
   edit(ui.root, 'cut-time', 20); await click(ui.root, 'add-cut'); assert.match(texts(ui.root), /不能重复/);
   await click(ui.root, 'quick-start'); assert.deepEqual(requests[0].cuts, [20]); cleanup();
@@ -660,8 +744,8 @@ test('reference-incompatible models are skipped for default depth and unknown wo
   const cleanup = ui.mount(ui.root, quickProps(async (request) => { requests.push(request); return { ok: true, value: jobSnapshot() }; },
     { models: [base.models[0], { ...base.models[1], id: 'unsupported', videoCapability: { maxDuration: 30, maxVideoReferences: 0 } }, base.models[2]] })); await flush();
   assert.equal(find(ui.root, (node) => node.dataset.field === 'quick-model').value, 'comfyui/video-workflow'); assert.match(texts(ui.root), /未声明时长/);
-  edit(ui.root, 'segment-seconds', 15); select(ui.root, 'audio-mode', 'mute'); await click(ui.root, 'quick-start');
-  assert.equal(requests[0].modelId, 'comfyui/video-workflow'); assert.equal(requests[0].audioMode, 'mute'); assert.equal(requests[0].maxSegmentSeconds, 15); cleanup();
+  edit(ui.root, 'segment-seconds', 15); select(ui.root, 'audio-mode', 'model'); await click(ui.root, 'quick-start');
+  assert.equal(requests[0].modelId, 'comfyui/video-workflow'); assert.equal(requests[0].audioMode, 'model'); assert.equal(requests[0].maxSegmentSeconds, 15); cleanup();
 });
 test('host replica support hints control availability independently of model id and provider labels', async () => {
   const ui = runtime(); const base = quickProps(); const requests = [];
@@ -820,11 +904,15 @@ for (const status of ['failed', 'cancelled', 'succeeded']) {
   test(`a host-reopened ${status} task enters fresh settings once without another paid start`, async () => {
     const ui = runtime(); const requests = []; const base = props();
     const cleanup = ui.mount(ui.root, props({ parameters: {
-      replicaLastJob: jobSnapshot({ status }), replicaRestart: true, replicaUi: savedReplicaUi(),
+      replicaLastJob: jobSnapshot({ status }), replicaRestart: true,
+      replicaUi: { ...savedReplicaUi(), audioMode: 'mute', aspectRatio: '9:16', resolution: 'removed' },
     }, async runEffect(request) { requests.push(request.type); return base.runEffect(request); } })); await flush();
     assert.equal(find(ui.root, (node) => node.dataset.field === 'character').value, '');
     assert.equal(find(ui.root, (node) => node.dataset.field === 'character').disabled, false);
     assert.equal(find(ui.root, (node) => node.dataset.field === 'scene').value, '');
+    assert.equal(find(ui.root, (node) => node.dataset.field === 'audio-mode').value, 'original');
+    assert.equal(find(ui.root, (node) => node.dataset.field === 'generation-ratio').value, '9:16');
+    assert.equal(find(ui.root, (node) => node.dataset.field === 'generation-resolution').value, '');
     assert.equal(find(ui.root, (node) => node.dataset.action === 'quick-start').disabled, false);
     assert.equal(find(ui.root, (node) => node.dataset.action === 'new-job'), undefined);
     assert.deepEqual(requests, ['video.extractFrames']);
@@ -855,13 +943,18 @@ test('shared selects retain values across theme changes, disable during initiali
   assert.ok(ui.selectRenderers.some((renderer) => renderer.options.disabled));
   await flush();
   const ready = ui.selectRenderers.filter((renderer) => !renderer.disposals);
+  assert.equal(ui.root.ownerDocument.documentElement.lang, 'zh-CN');
   assert.ok(ready.length > 0);
   assert.ok(ready.every((renderer) => (renderer.kind === 'model' || renderer.options.fixedMenu) && !renderer.options.disabled));
-  select(ui.root, 'audio-mode', 'mute');
+  select(ui.root, 'audio-mode', 'model');
   options.theme = 'light'; for (const callback of ui.events.get('ai-canvas-theme-change')) callback();
   assert.ok(ready.every((renderer) => renderer.disposals === 1));
-  assert.equal(find(ui.root, (item) => item.dataset.field === 'audio-mode').value, 'mute');
+  assert.equal(find(ui.root, (item) => item.dataset.field === 'audio-mode').value, 'model');
   assert.equal(ui.root.ownerDocument.documentElement.dataset.theme, 'light');
+  options.locale = 'en-US'; for (const callback of ui.events.get('ai-canvas-locale-change')) callback();
+  assert.equal(ui.root.ownerDocument.documentElement.lang, 'en-US');
+  assert.match(texts(ui.root), /Match source/);
+  assert.equal(find(ui.root, (item) => item.dataset.field === 'audio-mode').value, 'model');
   cleanup(); assert.ok(ui.selectRenderers.every((renderer) => renderer.disposals === 1));
 });
 

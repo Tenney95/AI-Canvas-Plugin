@@ -32,12 +32,36 @@ def invocation(controls=None, shots=None):
 
 
 class ContractTests(unittest.TestCase):
-    def test_registers_exact_tool(self):
+    def test_registers_exact_tools(self):
         definitions = []
         namespace = {"define_plugin": definitions.append}
         exec(compile((ROOT / "main.py").read_text(encoding="utf-8"), "plugin", "exec"), namespace)
         self.assertEqual(len(definitions), 1)
-        self.assertEqual(set(definitions[0]["tools"]), {"replicate"})
+        self.assertEqual(set(definitions[0]["tools"]), {"replicate", "extract-depth"})
+
+    def test_extract_depth_uses_self_resource_and_returns_one_video(self):
+        value = {"resources": {"self": [{"resourceId": "self-video"}]},
+                 "parameters": {"videoResourceId": "other-video"},
+                 "node": {"data": {"videoDuration": 1}}}
+        with patch.object(plugin, "_native_paths", return_value=(Path("staged-video"), Path("output"))) as paths, \
+                patch.object(plugin, "_ffmpeg_binary", return_value="ffmpeg"), \
+                patch.object(plugin, "_run_worker") as run:
+            result = plugin.extract_depth(value)
+        paths.assert_called_once_with(value, "self-video")
+        job, seconds = run.call_args.args
+        self.assertEqual(job["fullSourceMaxSeconds"], 30)
+        self.assertEqual(job["controls"], ["depth"])
+        self.assertNotIn("shots", job)
+        self.assertEqual(seconds, plugin.WORK_SECONDS)
+        artifact, = result["artifacts"]
+        self.assertEqual(artifact["mediaType"], "video/mp4")
+        self.assertEqual(result["data"], {"nodes": [{"key": "depth", "nodeType": "source-video",
+                                                     "artifactKey": artifact["key"], "data": {"label": "深度视频"}}],
+                                         "edges": []})
+
+    def test_extract_depth_requires_a_single_self_resource(self):
+        with self.assertRaisesRegex(plugin.ReplicaError, "导入当前项目"):
+            plugin.extract_depth({"parameters": {"videoResourceId": "other-video"}})
 
     def test_prompt_only_and_reference_frame_binding(self):
         value = invocation()
@@ -373,6 +397,17 @@ def run_many(configs):
                 "controls": ["depth", "pose"], "artifacts": artifacts}, 15)
         self.assertEqual(len(list(self.output.iterdir())), 4)
 
+        depth_output = self.folder / "depth-output"
+        depth_output.mkdir()
+        value = {"resources": {"self": [{"resourceId": "video-resource"}]},
+                 "nativeMedia": {"inputFiles": {"video-resource": str(self.source)}, "outputDir": str(depth_output)}}
+        with patch.dict(os.environ, {"PYTHONPATH": str(fake.parent)}):
+            result = plugin.extract_depth(value)
+        artifact, = result["artifacts"]
+        self.assertEqual([path.name for path in depth_output.iterdir()], [artifact["fileName"]])
+        node, = result["data"]["nodes"]
+        self.assertEqual((node["nodeType"], node["artifactKey"]), ("source-video", artifact["key"]))
+
     def test_outside_video_range_fails_without_canvas_result(self):
         value = invocation(["canny"])
         value["parameters"]["shots"][0]["outPoint"] = 3
@@ -380,6 +415,17 @@ def run_many(configs):
                                 "outputDir": str(self.output)}
         with self.assertRaisesRegex(plugin.ReplicaError, "超出"):
             plugin.replicate(value)
+
+    def test_extract_depth_rejects_long_staged_video_before_inference(self):
+        long_source = self.folder / "long.mp4"
+        subprocess.run([plugin._ffmpeg_binary(), "-v", "error", "-f", "lavfi", "-i", "color=s=32x32:r=24",
+                        "-t", "31", "-pix_fmt", "yuv420p", str(long_source)], check=True, timeout=30)
+        value = {"resources": {"self": [{"resourceId": "video-resource"}]},
+                 "node": {"data": {"videoDuration": 1}},
+                 "nativeMedia": {"inputFiles": {"video-resource": str(long_source)}, "outputDir": str(self.output)}}
+        with self.assertRaisesRegex(plugin.ReplicaError, "超过 30 秒.*裁剪"):
+            plugin.extract_depth(value)
+        self.assertEqual(list(self.output.iterdir()), [])
 
     def test_real_segment_padding_freezes_tail_and_keeps_control_silent(self):
         import cv2

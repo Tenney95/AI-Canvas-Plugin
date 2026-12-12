@@ -6,19 +6,21 @@
 
 | 插件 | 目录 | 功能 | 使用说明 |
 | --- | --- | --- | --- |
-| 视频复刻 | [video-replica](./video-replica/) | 自动分段或手动打点，提取音频与对白，制作深度、骨架或线稿控制视频，通过应用已配置的模型或 ComfyUI 逐段生成并合成 | [安装与操作](./video-replica/使用说明.md) |
+| 视频复刻 | [video-replica](./video-replica/) | 自动分段或手动打点，按原片比例创建可编辑的视频节点，准备提示词、控制视频和音频，供用户手动生成 | [安装与操作](./video-replica/使用说明.md) |
 
 视频复刻支持替换角色和场景的 `@` 引用，共用应用的引用选择器、下拉菜单与时间轴。重新生成的画面由模型决定，不保证逐帧一致。
 
 ## 安装
 
-1. 克隆或下载本仓库，保留每个插件目录内的文件结构。
+**视频复刻 v0.3.0 需要支持 `video.replicaPrepareOnly` 的 AI Canvas。** 正式版 v0.11.23 缺少该能力，请继续使用 [v0.2.1](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.2.1)。旧版会自动提交视频生成并尝试合成，可能产生费用。
+
+1. 从 [v0.3.0 发布页](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.3.0) 下载并解压 `video-replica-0.3.0.zip`，保留插件目录内的文件结构。
 2. 在 AI Canvas 的插件设置中导入插件目录中的 `manifest.json`。视频复刻的入口是 `video-replica/manifest.json`。
 3. 按宿主提示完成启用确认，并根据插件使用说明准备所需环境。
 
-安装包已包含构建后的 `ui.js`，使用插件无需先构建前端。视频复刻 v0.2.1 需要 AI Canvas 0.10.13 或以上，并满足清单中的 `requiredCapabilities`；请先升级宿主再更新插件。生成时关闭插件窗口再打开，可恢复设置和原任务进度；失败或停止后可显式“重新开始”。配套宿主只创建控制视频、音频、生成片段与完整成片，并按分段排列，不再创建分镜表、说明文本或原片图片节点。
+安装包已包含构建后的 `ui.js`。在参考视频上选择“视频复刻”，点击“创建分段节点”。默认跟随原片比例，手选比例优先。若模型不支持原片比例，插件会在视觉分析前提示手动选择。进度达到 100% 表示各段节点和提示词已就绪。请在画布检查后逐段手动生成，插件不会自动提交视频或合成成片。
 
-视频复刻使用可信 Python，以当前用户权限运行。深度和骨架需要另外准备 ReShot、Python 依赖与模型权重；这些文件不随仓库分发。视频模型调用可能产生费用。详见插件的[使用说明](./video-replica/使用说明.md)。
+视频复刻使用可信 Python，以当前用户权限运行。使用 ReShot 提取深度和骨架前，需另行准备 Python 依赖和模型权重。开启视觉分析和手动生成视频都可能产生费用。详见插件的[使用说明](./video-replica/使用说明.md)。
 
 ## 开发与验证
 
@@ -46,7 +48,7 @@ AI-Canvas-Plugin/
 
 ```powershell
 node video-replica/tools/build-ui.mjs --host ../AI-Canvas-tauri
-node --test video-replica/tests/ui.test.mjs
+node --test video-replica/tests/ui.test.mjs video-replica/tests/referenceEditor.test.mjs
 python -B -m unittest discover -s video-replica/tests -v
 node video-replica/tools/check-plugin.mjs --host ../AI-Canvas-tauri
 ```

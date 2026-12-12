@@ -22,6 +22,7 @@ const pickerPath = resolve(hostRoot, 'src/components/shared/MentionPicker.tsx');
 const selectPath = resolve(hostRoot, 'src/components/shared/Select.tsx');
 const modelPickerPath = resolve(hostRoot, 'src/components/shared/ModelPicker.tsx');
 const timelinePath = resolve(hostRoot, 'src/components/shared/Timeline.tsx');
+const localePath = resolve(hostRoot, 'src/i18n/index.ts');
 const referenceChipPath = resolve(hostRoot, 'src/components/shared/referenceChipDom.ts');
 const uiKitPath = resolve(hostRoot, 'src/styles/ui-kit.css');
 const basePath = resolve(hostRoot, 'src/styles/base.css');
@@ -78,9 +79,23 @@ const virtualModules = {
   '@host/mention-picker.css': pickerCss,
   '@host/plugin-ui-icons': localIcons,
 };
+// The isolated picker only receives validated JPEG thumbnails. Keep the shared
+// components and hooks, but never resolve files, canvas caches or ComfyUI here.
+const mediaImports = new Set([
+  '../services/fileService', '../services/comfyWorkflow/comfyMediaSource', '../services/comfyWorkflow/comfyImageSource',
+  '../nodes/shared/image/canvasImagePreviewCache', '../nodes/shared/video/canvasVideoPreviewCache',
+]);
+const isolatedMedia = `
+  const unavailable = async () => { throw new Error('Native media is unavailable in the plugin picker'); };
+  export const getConvertFileSrc = async () => undefined;
+  export const shouldLoadNativeComfyImage = (src) => !!src && !src.startsWith('data:image/jpeg;base64,');
+  export const shouldLoadNativeComfyMedia = () => true;
+  export { unavailable as acquireComfyImageSource, unavailable as acquireComfyMediaSource,
+    unavailable as acquireCanvasImagePreview, unavailable as acquireCanvasVideoPoster };
+`;
 const result = await build({
   stdin: { contents: source, resolveDir: resolve(pluginRoot, 'src'), sourcefile: 'video-replica-ui.js', loader: 'js' },
-  bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', minify: true, jsx: 'automatic',
+  bundle: true, write: false, metafile: true, format: 'iife', platform: 'browser', target: 'es2020', minify: true, jsx: 'automatic',
   sourcemap: false, legalComments: 'inline', nodePaths: [resolve(hostRoot, 'node_modules')],
   define: { 'process.env.NODE_ENV': '"production"' },
   plugins: [{ name: 'shared-host-picker', setup(builder) {
@@ -88,6 +103,15 @@ const result = await build({
     builder.onResolve({ filter: /^@host\/Select$/ }, () => ({ path: selectPath }));
     builder.onResolve({ filter: /^@host\/ModelPicker$/ }, () => ({ path: modelPickerPath }));
     builder.onResolve({ filter: /^@host\/Timeline$/ }, () => ({ path: timelinePath }));
+    builder.onResolve({ filter: /^@host\/i18n$/ }, () => ({ path: localePath }));
+    // Shared control labels live in common.ts. Avoid importing unrelated app dictionaries.
+    builder.onResolve({ filter: /^\.\/locales\// }, ({ importer, path }) => {
+      if (importer === localePath) return { path: resolve(dirname(localePath), path.replace(/\/index$/, ''), 'common.ts') };
+    });
+    builder.onResolve({ filter: /^\.\.\/(?:services|nodes)\// }, ({ path }) => {
+      if (mediaImports.has(path)) return { path: 'isolated-media', namespace: 'replica-picker' };
+    });
+    builder.onLoad({ filter: /.*/, namespace: 'replica-picker' }, () => ({ contents: isolatedMedia, loader: 'js' }));
     builder.onResolve({ filter: /^@host\/referenceChipDom$/ }, () => ({ path: referenceChipPath }));
     builder.onResolve({ filter: /^@host\// }, ({ path }) => {
       if (!Object.hasOwn(virtualModules, path)) throw new Error(`Unknown shared import: ${path}`);
@@ -97,6 +121,9 @@ const result = await build({
   } }],
 });
 if (result.outputFiles.length !== 1) throw new Error('UI must be a single JavaScript artifact');
+if (Object.keys(result.metafile.inputs).some((path) => /(?:^|\/)(?:src\/store|node_modules\/@tauri-apps)\//.test(path))) {
+  throw new Error('The plugin UI must not bundle the application Store or Tauri client');
+}
 const licenseFiles = [
   ['AI Canvas shared UI (Source-Available; retains host license)', resolve(hostRoot, 'LICENSE')],
   ['React', resolve(hostRoot, 'node_modules/react/LICENSE')],
