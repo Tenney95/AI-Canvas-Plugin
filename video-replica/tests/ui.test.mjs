@@ -943,6 +943,45 @@ test('a rejected restart preserves the old read-only task and only permits an ex
   assert.equal(ui.timers.size, 0); cleanup();
 });
 
+for (const locale of ['zh-CN', 'en-US']) {
+  test(`paused 0/2 without source access explains recovery without requesting a restart (${locale})`, async () => {
+    const ui = runtime(); const requests = [];
+    const snapshot = jobSnapshot({ status: 'paused', progress: 0 });
+    const cleanup = ui.mount(ui.root, props({ locale, resources: { self: [] }, parameters: { replicaJob: snapshot },
+      async runEffect(effect) { requests.push(effect.type); return { ok: true, value: snapshot }; } }));
+    await flush();
+    const guide = find(ui.root, (node) => node.dataset.recovery === 'paused');
+    assert.ok(guide);
+    assert.match(texts(guide), locale === 'zh-CN' ? /只读.*原视频.*新节点/ : /read-only.*original video.*new node/);
+    assert.match(texts(ui.root), /0\/2/);
+    for (const action of ['new-job', 'restart-job', 'quick-start', 'cancel-job']) {
+      assert.equal(find(ui.root, (node) => node.dataset.action === action), undefined);
+    }
+    assert.deepEqual(requests, ['video.replicaJob.status']);
+    assert.equal(ui.timers.size, 0); cleanup();
+  });
+}
+test('a stopped preparation with fresh source access guides manual restart and only reads preview frames', async () => {
+  const ui = runtime(); const requests = []; const base = props();
+  const cleanup = ui.mount(ui.root, props({ parameters: { replicaLastJob: jobSnapshot({ status: 'cancelled', progress: 0 }) },
+    async runEffect(effect) { requests.push(effect.type); return base.runEffect(effect); } }));
+  await flush();
+  assert.match(texts(ui.root), /点击「重新开始」/);
+  assert.deepEqual(requests, []);
+  await click(ui.root, 'new-job');
+  assert.doesNotMatch(texts(ui.root), /点击「重新开始」/);
+  assert.equal(find(ui.root, (node) => node.dataset.action === 'quick-start').disabled, false);
+  assert.deepEqual(requests, ['video.extractFrames']); cleanup();
+});
+test('unknown submission never recommends starting on a new node', async () => {
+  const ui = runtime(); const snapshot = jobSnapshot({ status: 'unknown' });
+  const cleanup = ui.mount(ui.root, props({ resources: { self: [] }, parameters: { replicaJob: snapshot },
+    async runEffect() { return { ok: true, value: snapshot }; } }));
+  await flush();
+  assert.match(texts(ui.root), /避免重复付费/);
+  assert.doesNotMatch(texts(ui.root), /新节点|点击「重新开始」/); cleanup();
+});
+
 for (const status of ['paused', 'unknown']) {
   test(`${status} tasks remain query-only even with restart capability and a full display snapshot`, async () => {
     const ui = runtime(); const requests = []; const snapshot = jobSnapshot({ status });

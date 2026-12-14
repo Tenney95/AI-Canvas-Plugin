@@ -12,13 +12,15 @@
 
 ## 安装
 
-**视频复刻 v0.3.2 需要支持 `video.replicaPrepareOnly` 的 AI Canvas，正式版 v0.11.24 已支持。** 关闭视频复刻面板，在插件市场刷新并更新，再重新打开面板。
+**视频复刻 v0.3.3 需要支持 `video.replicaPrepareOnly` 的 AI Canvas，正式版 v0.11.24 已支持。** 关闭视频复刻面板，在插件市场刷新并更新，再重新打开面板。
+
+上次任务中断后，如果面板只显示进度，请按只读提示核对画布和服务商记录。恢复同一节点的编辑权限需要应用端支持。看到「重新开始」后，点击即可返回编辑，不会自动启动任务。
 
 在支持原生深度模型的 AI Canvas v0.11.25 中，选择下载或取消准备时，插件会显示普通提示。请在主窗口查看下载进度，模型就绪后再次点击“创建分段节点”。
 
 手动安装步骤如下。
 
-1. 从 [v0.3.2 发布页](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.3.2) 下载并解压 `video-replica-0.3.2.zip`，保留插件目录内的文件结构。
+1. 从 [v0.3.3 发布页](https://github.com/Tenney95/AI-Canvas-Plugin/releases/tag/video-replica-v0.3.3) 下载并解压 `video-replica-0.3.3.zip`，保留插件目录内的文件结构。
 2. 在 AI Canvas 的插件设置中导入插件目录中的 `manifest.json`。视频复刻的入口是 `video-replica/manifest.json`。
 3. 按宿主提示完成启用确认，并根据插件使用说明准备所需环境。
 
@@ -48,7 +50,7 @@ AI-Canvas-Plugin/
 
 宿主提供[插件 SDK](https://github.com/Tenney95/AI-Canvas-tauri/tree/master/sdk)和[插件开发规范](https://github.com/Tenney95/AI-Canvas-tauri/blob/master/doc/插件开发规范.md)。视频复刻的构建直接复用宿主共享组件与 UI Kit，需要对应的宿主源码及其 npm 依赖。请将两份仓库放在同级目录，或通过 `--host` 指定宿主目录。
 
-v0.3.2 沿用 v0.3.1 的共享组件与样式，重建该发行包时使用宿主提交 `a7f24898` 的源码。在本仓库根目录运行：
+v0.3.3 沿用 v0.3.1 的共享组件与样式，重建该发行包时使用宿主提交 `a7f24898` 的源码。在本仓库根目录运行：
 
 ```powershell
 node video-replica/tools/build-ui.mjs --host ../AI-Canvas-tauri

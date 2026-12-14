@@ -147,6 +147,10 @@ function createTimelineRenderer(container) {
     refreshJob: '查询任务状态', newJob: '新建复刻', restartJob: '重新开始',
     restartingJob: '正在重新打开复刻界面；请重新确认素材后开始。',
     restartUnavailable: '当前宿主不支持在窗口内重新开始，请关闭后重新打开插件。',
+    pausedTitle: '上次任务已暂停，当前为只读模式',
+    pausedReason: '应用仅恢复了任务进度，无法在此处编辑原视频。请先核对画布中的分段和模型服务商的任务记录。',
+    pausedNext: '确认没有正在运行或状态不明的任务后，可关闭面板，把原视频重新导入为新节点，再从新节点打开「视频复刻」。',
+    stoppedHint: '点击「重新开始」返回编辑，重新选择引用素材。只有点击「创建分段节点」才会启动新任务。',
     unknownJob: '提交状态不确定，请核对已有片段与厂商任务，避免重复付费。',
     succeededJob: '分段节点和提示词已就绪，请在画布检查后手动生成视频。', composedJob: '完整复刻已完成，成片已写回画布。',
     compositionFailed: '旧任务已生成全部片段，合成失败。请先检查画布中的视频，避免重复生成。',
@@ -175,6 +179,10 @@ function createTimelineRenderer(container) {
     refreshJob: 'Refresh task status', newJob: 'New replication', restartJob: 'Start over',
     restartingJob: 'Reopening replication settings. Review the materials before starting.',
     restartUnavailable: 'This host cannot restart within this window. Close and reopen the plugin.',
+    pausedTitle: 'Previous task paused · read-only mode',
+    pausedReason: 'The app restored only the task progress. Check the segments on the canvas and the tasks listed by your model provider.',
+    pausedNext: 'If no task is running or unconfirmed, close this panel, import the original video as a new node and open Video Replica from that node.',
+    stoppedHint: 'Click “Start over” to edit and reselect references. A new task starts only when you click “Create segment nodes”.',
     unknownJob: 'Submission status is unknown. Check existing segments and provider tasks before making another paid request.',
     succeededJob: 'Segment nodes and prompts are ready. Review them on the canvas and generate videos manually.', composedJob: 'Complete replica saved to the canvas.',
     compositionFailed: 'The previous task generated all segments, but composition failed. Check the videos on the canvas before generating again.',
@@ -1015,6 +1023,14 @@ function createTimelineRenderer(container) {
       if (!canPrepare && !state.job) container.append(element('p', 'ui-alert is-error', t('upgradeHost')));
       if (!STRINGS[props.locale]) container.append(element('p', 'ui-alert', t('localeFallback')));
       if (state.job && (!video || (props.parameters?.replicaJob && !restoredUi))) {
+        if (state.job.status === 'paused') {
+          const guide = element('section', 'ui-card');
+          guide.dataset.recovery = 'paused';
+          const body = element('div', 'ui-card__body vr-stack');
+          body.append(element('h2', 'ui-card__title', t('pausedTitle')),
+            element('p', 'ui-card__desc', t('pausedReason')), element('p', '', t('pausedNext')));
+          guide.append(body); container.append(guide);
+        }
         container.append(renderJobProgress());
         for (const warning of state.job.warnings) container.append(element('p', 'ui-alert', warning));
         const footer = element('div', 'vr-footer'); footer.append(action(t('close'), 'close', () => props.close(), false));
@@ -1022,6 +1038,9 @@ function createTimelineRenderer(container) {
         container.append(footer); root.append(container); root.scrollTop = scrollTop; return;
       }
       if (!video) { container.append(element('p', 'ui-alert is-error', t('resourceMissing'))); root.append(container); return; }
+      if (lastJobView() && state.job.status === 'cancelled' && video.resourceId) {
+        container.append(element('p', 'ui-alert', t('stoppedHint')));
+      }
       container.setAttribute('aria-busy', String(state.busy || state.jobRequest));
       const grid = element('div', 'vr-grid'); const source = element('section', 'ui-card');
       const sourceHeader = element('div', 'ui-card__header flex-wrap');

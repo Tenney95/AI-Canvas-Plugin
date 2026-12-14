@@ -14,7 +14,7 @@
   "runtime": "python",
   "id": "com.aicanvas.video-replica",
   "name": "视频复刻",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "author": "AI Canvas",
   "repository": "https://github.com/Tenney95/AI-Canvas-Plugin",
   "description": "按模型能力自动分段或手动打点，在画布创建视频节点，准备提示词、控制素材和音频。检查后可在节点手动生成视频。",
@@ -40,7 +40,7 @@
   ],
   "ui": {
     "entry": "ui.js",
-    "integrity": "sha256-5e79b16c5a3f8353db4db68ff05b6905fbcfff33ab37bc294d29d1cd05077eb8",
+    "integrity": "sha256-dfcce142c825cbd93fcc331774000c50a0b1288571c84ce7bd936e8305f20f93",
     "exports": {
       "replica": "VideoReplica"
     }
