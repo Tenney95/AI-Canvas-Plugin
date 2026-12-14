@@ -67,6 +67,18 @@ function createTimelineRenderer(container) {
 (function () {
   'use strict';
   const LIMITS = { previewBytes: 16 * 1024 * 1024, previewChunkBytes: 180 * 1024 };
+  // AI Canvas v0.11.25 rejects start with localized notices, without a job ID.
+  // Match the entire message so a real download or permission error stays visible.
+  const DEPTH_SETUP_NOTICES = new Set([
+    '请在主窗口查看深度模型下载进度，模型就绪后再点击「创建分段节点」',
+    '已取消准备视频深度模型，复刻任务未启动',
+    'Check the depth model download in the main window. When it is ready, click “Create segment nodes” again.',
+    'Depth model setup was cancelled. Video replication did not start.',
+    'メインウィンドウで深度モデルのダウンロード状況を確認し、準備ができたら「セグメントノードを作成」をもう一度クリックしてください。',
+    '動画深度モデルの準備をキャンセルしました。動画の再現は開始されていません。',
+    '메인 창에서 깊이 모델 다운로드 진행 상황을 확인하세요. 준비가 끝나면 「구간 노드 만들기」를 다시 클릭하세요.',
+    '동영상 깊이 모델 준비를 취소했습니다. 복제 작업은 시작되지 않았습니다.',
+  ]);
   const STRINGS = {
     'zh-CN': {
       resourceMissing: '当前节点没有可授权的本地视频。请先下载视频并导入当前项目，再打开插件。',
@@ -858,9 +870,11 @@ function createTimelineRenderer(container) {
       try { planSegments(state.duration, state.cuts, segmentLimit(model, state.maxSegmentSeconds)); }
       catch { state.status = t('invalidCuts'); state.error = true; render(); return; }
       state.jobRequest = true; state.error = false; state.speechRequired = false; state.status = t('startingJob'); render();
+      let awaitingStart = false;
       try {
         if (typeof props.setParameters === 'function') await props.setParameters({ replicaUi: captureUi() });
         if (state.disposed) return;
+        awaitingStart = true;
         const result = await props.runEffect({ type: 'video.replicaJob.start', resourceId: video.resourceId, modelId: model.id,
           ...(state.model ? { analysisModelId: state.model } : {}), character: state.character, scene: state.scene, style: state.style,
           controls: [...state.controls], cuts: [...state.cuts], maxSegmentSeconds: segmentLimit(model, state.maxSegmentSeconds),
@@ -868,11 +882,15 @@ function createTimelineRenderer(container) {
           audioMode: state.audioMode, transcribe: state.transcribe, ...(downloadSpeech ? { downloadSpeech: true } : {}) });
         if (state.disposed) return;
         if (!result?.ok) throw new Error(result?.error || t('error'));
+        awaitingStart = false;
         if (result.value?.speechModelsRequired === true) { state.speechRequired = true; state.status = t('speechRequired'); }
         else { applyJob(result.value); schedulePoll(); }
       } catch (error) {
         if (state.disposed) return;
-        state.error = true; state.status = `${t('error')}: ${String(error.message || error).slice(0, 400)}`;
+        const message = String(error?.message || error);
+        const notice = awaitingStart && DEPTH_SETUP_NOTICES.has(message);
+        state.error = !notice;
+        state.status = notice ? message : `${t('error')}: ${message.slice(0, 400)}`;
       } finally { if (!state.disposed) { state.jobRequest = false; render(); } }
     }
     async function cancelJob() {

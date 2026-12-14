@@ -714,6 +714,65 @@ test('scrubbing uses the nearest extracted frame when playback is unavailable', 
   assert.equal(find(ui.root, (node) => Object.hasOwn(node.dataset, 'timelinePreview')).src, 'data:image/jpeg;base64,BB==');
   assert.equal(timeline.options.playhead, 48); cleanup();
 });
+const depthSetupNotices = [
+  ['zh-CN', '请在主窗口查看深度模型下载进度，模型就绪后再点击「创建分段节点」',
+    '已取消准备视频深度模型，复刻任务未启动'],
+  ['en-US', 'Check the depth model download in the main window. When it is ready, click “Create segment nodes” again.',
+    'Depth model setup was cancelled. Video replication did not start.'],
+  ['ja-JP', 'メインウィンドウで深度モデルのダウンロード状況を確認し、準備ができたら「セグメントノードを作成」をもう一度クリックしてください。',
+    '動画深度モデルの準備をキャンセルしました。動画の再現は開始されていません。'],
+  ['ko-KR', '메인 창에서 깊이 모델 다운로드 진행 상황을 확인하세요. 준비가 끝나면 「구간 노드 만들기」를 다시 클릭하세요.',
+    '동영상 깊이 모델 준비를 취소했습니다. 복제 작업은 시작되지 않았습니다.'],
+];
+for (const [locale, download, cancel] of depthSetupNotices) {
+  for (const [choice, message] of [['download', download], ['cancel', cancel]]) {
+    test(`depth setup ${choice} in ${locale} is a notice and requires a manual retry`, async () => {
+      const ui = runtime(); const requests = [];
+      const cleanup = ui.mount(ui.root, quickProps(async (request) => {
+        requests.push(clone(request));
+        if (requests.length === 1) throw new Error(message);
+        return { ok: true, value: jobSnapshot() };
+      }, { locale }));
+      await flush();
+      await click(ui.root, 'quick-start');
+      const notice = find(ui.root, (node) => node.attributes.role === 'status' && node.textContent === message);
+      assert.ok(notice, texts(ui.root).includes(message) ? 'notice was rendered as an error' : 'notice missing');
+      assert.equal(notice.attributes['aria-live'], 'polite');
+      assert.doesNotMatch(notice.className, /is-error/);
+      assert.equal(ui.timers.size, 0);
+      assert.deepEqual(requests.map((item) => item.type), ['video.replicaJob.start']);
+      await click(ui.root, 'quick-start');
+      assert.equal(requests.length, 2);
+      assert.deepEqual(requests[1], requests[0]);
+      assert.ok(ui.timers.size > 0);
+      cleanup();
+    });
+  }
+}
+test('a returned depth notice is neutral, but similar failures still trigger an alert', async () => {
+  const ui = runtime(); const message = depthSetupNotices[0][1];
+  const results = [message, message + '（下载连接失败）', '无法检查视频深度模型，请检查桌面版本和模型目录权限'];
+  const cleanup = ui.mount(ui.root, quickProps(async () => ({ ok: false, error: results.shift() })));
+  await flush(); await click(ui.root, 'quick-start');
+  assert.ok(find(ui.root, (node) => node.attributes.role === 'status' && node.textContent === message));
+  for (let i = 0; i < 2; i++) {
+    const error = results[0];
+    await click(ui.root, 'quick-start');
+    assert.ok(find(ui.root, (node) => node.attributes.role === 'alert' && node.textContent === '操作失败: ' + error));
+    assert.equal(ui.timers.size, 0);
+  }
+  cleanup();
+});
+test('only the start effect may return a depth setup notice', async () => {
+  const ui = runtime(); const message = depthSetupNotices[0][1]; let starts = 0;
+  const cleanup = ui.mount(ui.root, quickProps(async () => { starts++; }, {
+    async setParameters() { throw new Error(message); },
+  }));
+  await flush(); await click(ui.root, 'quick-start');
+  assert.equal(starts, 0);
+  assert.ok(find(ui.root, (node) => node.attributes.role === 'alert' && node.textContent === '操作失败: ' + message));
+  cleanup();
+});
 test('first speech model download requires an explicit second click and sends only that authorization', async () => {
   const ui = runtime(); const requests = [];
   const cleanup = ui.mount(ui.root, quickProps(async (request) => { requests.push(clone(request)); return { ok: true, value: requests.length === 1 ? { speechModelsRequired: true } : jobSnapshot() }; })); await flush();
